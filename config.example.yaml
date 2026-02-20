@@ -1,0 +1,19 @@
+# Echo-Echo configuration
+# Copy to config.yaml and customize
+
+polymarket:
+  gamma_url: "https://gamma-api.polymarket.com"
+  ws_url: "wss://ws-subscriptions-clob.polymarket.com/ws/market"
+  # api_key: ""  # Not needed for Phase 1 (observe only)
+
+exchange:
+  provider: "coinbase"
+  ws_url: "wss://ws-feed.exchange.coinbase.com"
+  symbol: "BTC-USD"
+
+display:
+  refresh_ms: 500
+
+logging:
+  level: "info"
+  path: "./logs"

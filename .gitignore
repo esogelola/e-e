@@ -1,0 +1,18 @@
+# Binaries
+ee
+*.exe
+
+# Config (user-specific)
+config.yaml
+
+# Logs
+logs/
+
+# OS
+.DS_Store
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
