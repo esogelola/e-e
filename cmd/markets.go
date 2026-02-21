@@ -5,11 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"sort"
 	"time"
 
+	"github.com/sogemman/e-e/internal/app"
 	"github.com/sogemman/e-e/internal/display"
-	"github.com/sogemman/e-e/internal/feeds"
 	"github.com/spf13/cobra"
 )
 
@@ -36,11 +35,11 @@ func runMarkets(cmd *cobra.Command, args []string) error {
 
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		markets, err := feeds.DiscoverMarkets(ctx, cfg.Polymarket.GammaURL)
+		markets, err := app.ListMarkets(ctx, cfg)
 		cancel()
 
 		if err != nil {
-			return fmt.Errorf("market discovery failed: %w", err)
+			return err
 		}
 
 		if marketsJSON {
@@ -48,11 +47,6 @@ func runMarkets(cmd *cobra.Command, args []string) error {
 			enc.SetIndent("", "  ")
 			return enc.Encode(markets)
 		}
-
-		// Sort by expiry.
-		sort.Slice(markets, func(i, j int) bool {
-			return markets[i].ExpiresAt.Before(markets[j].ExpiresAt)
-		})
 
 		// Clear screen on refresh.
 		if marketsRefresh {

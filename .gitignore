@@ -16,3 +16,6 @@ logs/
 .vscode/
 *.swp
 *.swo
+
+.claude/
+.cursor/

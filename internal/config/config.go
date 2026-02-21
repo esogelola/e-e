@@ -12,6 +12,8 @@ type Config struct {
 	Exchange   ExchangeConfig   `yaml:"exchange" mapstructure:"exchange"`
 	Display    DisplayConfig    `yaml:"display" mapstructure:"display"`
 	Logging    LogConfig        `yaml:"logging" mapstructure:"logging"`
+	Agent      AgentConfig      `yaml:"agent" mapstructure:"agent"`
+	Chat       ChatConfig       `yaml:"chat" mapstructure:"chat"`
 }
 
 type PolymarketConfig struct {
@@ -35,6 +37,17 @@ type LogConfig struct {
 	Path  string `yaml:"path" mapstructure:"path"`
 }
 
+type AgentConfig struct {
+	Provider  string `yaml:"provider" mapstructure:"provider"`
+	Model     string `yaml:"model" mapstructure:"model"`
+	OllamaURL string `yaml:"ollama_url" mapstructure:"ollama_url"`
+}
+
+type ChatConfig struct {
+	SaveSessions bool   `yaml:"save_sessions" mapstructure:"save_sessions"`
+	SessionsDir  string `yaml:"sessions_dir" mapstructure:"sessions_dir"`
+}
+
 func Load(cfgFile string) (*Config, error) {
 	v := viper.New()
 
@@ -48,6 +61,11 @@ func Load(cfgFile string) (*Config, error) {
 	v.SetDefault("display.refresh_ms", 500)
 	v.SetDefault("logging.level", "info")
 	v.SetDefault("logging.path", "./logs")
+	v.SetDefault("agent.provider", "ollama")
+	v.SetDefault("agent.model", "llama3.2")
+	v.SetDefault("agent.ollama_url", "")
+	v.SetDefault("chat.save_sessions", true)
+	v.SetDefault("chat.sessions_dir", "")
 
 	if cfgFile != "" {
 		v.SetConfigFile(cfgFile)
