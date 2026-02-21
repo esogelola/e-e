@@ -12,6 +12,7 @@ import (
 	"github.com/sogemman/e-e/internal/agent"
 	"github.com/sogemman/e-e/internal/config"
 	"github.com/sogemman/e-e/internal/display"
+	"github.com/sogemman/e-e/internal/log"
 )
 
 // Message types for async operations.
@@ -41,12 +42,20 @@ var (
 			Italic(true)
 )
 
+// chatEntry is the schema for JSONL session log entries.
+type chatEntry struct {
+	Role    string `json:"role"`                // "user", "assistant", "tool", "error", "system"
+	Content string `json:"content"`             // raw (unstyled) text
+	CmdName string `json:"cmd_name,omitempty"`  // e.g. "markets" for slash results
+}
+
 // Model is the Bubble Tea model for the chat UI.
 type Model struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	cfg      *config.Config
 	agent    *agent.Agent
+	logger   *log.Logger
 	input    textarea.Model
 	viewport viewport.Model
 	messages []string
@@ -57,8 +66,8 @@ type Model struct {
 	ready    bool
 }
 
-// New creates a new chat Model.
-func New(ctx context.Context, cfg *config.Config, ag *agent.Agent) Model {
+// New creates a new chat Model. Pass nil for logger to disable session logging.
+func New(ctx context.Context, cfg *config.Config, ag *agent.Agent, logger *log.Logger) Model {
 	ctx, cancel := context.WithCancel(ctx)
 
 	ta := textarea.New()
@@ -80,6 +89,7 @@ func New(ctx context.Context, cfg *config.Config, ag *agent.Agent) Model {
 		cancel:   cancel,
 		cfg:      cfg,
 		agent:    ag,
+		logger:   logger,
 		input:    ta,
 		messages: []string{},
 		status:   status,
@@ -288,25 +298,41 @@ func (m Model) formatLabeled(label string, style lipgloss.Style, content string)
 
 func (m *Model) addUserMessage(content string) {
 	m.messages = append(m.messages, m.formatLabeled("You", youLabel, content))
+	m.logMessage("user", content, "")
 }
 
 func (m *Model) addAssistantMessage(content string) {
 	m.messages = append(m.messages, m.formatLabeled("Echo-Echo", eeLabel, content))
+	m.logMessage("assistant", content, "")
 }
 
 func (m *Model) addToolUseMessage(toolName string) {
 	indicator := toolUseStyle.Render(fmt.Sprintf("  ⏵ ran %s", toolName))
 	m.messages = append(m.messages, indicator)
+	m.logMessage("tool", toolName, toolName)
 }
 
 func (m *Model) addErrorMessage(content string) {
 	styled := "  " + display.ErrorStyle.Render("Error: "+content)
 	m.messages = append(m.messages, styled)
+	m.logMessage("error", content, "")
 }
 
 func (m *Model) addSlashResultMessage(cmdName, content string) {
 	label := lipgloss.NewStyle().Foreground(display.Warning).Bold(true)
 	m.messages = append(m.messages, m.formatLabeled("["+cmdName+"]", label, content))
+	m.logMessage("system", content, cmdName)
+}
+
+func (m *Model) logMessage(role, content, cmdName string) {
+	if m.logger == nil {
+		return
+	}
+	m.logger.LogEvent("chat_message", chatEntry{
+		Role:    role,
+		Content: content,
+		CmdName: cmdName,
+	})
 }
 
 func (m *Model) refreshViewport() {
@@ -347,12 +373,10 @@ func (m Model) handleSlash(r slashResult) (tea.Model, tea.Cmd) {
 		m.waiting = true
 		m.status = fmt.Sprintf("Running /%s...", r.CmdName)
 		m.refreshViewport()
+		cmdName := r.CmdName
+		cfg := m.cfg
 		return m, func() tea.Msg {
-			result := handleSlashCommand("/"+r.CmdName, m.cfg, m.agent)
-			if result == nil {
-				return slashResultMsg{result: slashResult{CmdName: r.CmdName, Err: fmt.Errorf("unknown command")}}
-			}
-			return slashResultMsg{result: *result}
+			return slashResultMsg{result: executeSlowCommand(cmdName, cfg)}
 		}
 	}
 

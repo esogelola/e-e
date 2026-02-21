@@ -66,30 +66,37 @@ Type a message to chat with the AI agent.`,
 		}
 
 	case "/doctor":
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		results := app.RunDoctor(ctx, cfg)
-		return &slashResult{
-			CmdName: "doctor",
-			Content: app.FormatDoctorText(results),
-		}
+		return &slashResult{CmdName: "doctor"} // deferred — executed async
 
 	case "/markets":
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		markets, err := app.ListMarkets(ctx, cfg)
-		if err != nil {
-			return &slashResult{CmdName: "markets", Err: err}
-		}
-		return &slashResult{
-			CmdName: "markets",
-			Content: app.FormatMarketsText(markets),
-		}
+		return &slashResult{CmdName: "markets"} // deferred — executed async
 
 	default:
 		return &slashResult{
 			CmdName: cmd,
 			Err:     fmt.Errorf("unknown command %s — type /help for available commands", cmd),
 		}
+	}
+}
+
+// executeSlowCommand runs a deferred slash command (doctor, markets) synchronously.
+// Called from a goroutine via tea.Cmd to avoid blocking the UI.
+func executeSlowCommand(cmdName string, cfg *config.Config) slashResult {
+	switch cmdName {
+	case "doctor":
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		results := app.RunDoctor(ctx, cfg)
+		return slashResult{CmdName: "doctor", Content: app.FormatDoctorText(results)}
+	case "markets":
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		markets, err := app.ListMarkets(ctx, cfg)
+		if err != nil {
+			return slashResult{CmdName: "markets", Err: err}
+		}
+		return slashResult{CmdName: "markets", Content: app.FormatMarketsText(markets)}
+	default:
+		return slashResult{CmdName: cmdName, Err: fmt.Errorf("unknown slow command: %s", cmdName)}
 	}
 }

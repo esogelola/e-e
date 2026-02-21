@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/sogemman/e-e/internal/config"
-	"github.com/sogemman/e-e/internal/display"
 	"github.com/sogemman/e-e/internal/feeds"
 )
 
@@ -79,7 +78,7 @@ func RunDoctor(ctx context.Context, cfg *config.Config) []CheckResult {
 		results = append(results, CheckResult{
 			Name:    "Coinbase WebSocket",
 			OK:      true,
-			Detail:  fmt.Sprintf("%s = %s", update.Symbol, display.FormatPrice(update.Last)),
+			Detail:  fmt.Sprintf("%s = $%.2f", update.Symbol, update.Last),
 			Latency: latency,
 		})
 
@@ -164,7 +163,7 @@ func FormatDoctorText(results []CheckResult) string {
 		}
 		line := fmt.Sprintf("[%s] %s: %s", status, r.Name, r.Detail)
 		if r.Latency > 0 {
-			line += fmt.Sprintf(" (%s)", formatLatency(r.Latency))
+			line += fmt.Sprintf(" (%s)", FormatLatency(r.Latency))
 		}
 		b.WriteString(line)
 		b.WriteByte('\n')
@@ -172,7 +171,8 @@ func FormatDoctorText(results []CheckResult) string {
 	return b.String()
 }
 
-func formatLatency(d time.Duration) string {
+// FormatLatency formats a duration for human display.
+func FormatLatency(d time.Duration) string {
 	ms := float64(d.Microseconds()) / 1000
 	if ms < 1 {
 		return fmt.Sprintf("%.2fms", ms)

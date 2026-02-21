@@ -5,19 +5,6 @@ import (
 	"strings"
 )
 
-var toolDescriptions = []ToolInfo{
-	{
-		Name:        "doctor",
-		Description: "Run health checks on all connections (DNS, WebSocket, API endpoints).",
-		Args:        "{}",
-	},
-	{
-		Name:        "markets",
-		Description: "List active BTC prediction markets from Polymarket with bid/ask prices and expiry.",
-		Args:        "{}",
-	},
-}
-
 const systemInstructions = `You are Echo-Echo, a friendly assistant for crypto and prediction market analysis.
 
 IMPORTANT: For greetings, questions, and general conversation, respond with plain text. Be conversational and helpful.

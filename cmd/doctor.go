@@ -3,8 +3,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"math"
-	"time"
 
 	"github.com/sogemman/e-e/internal/app"
 	"github.com/sogemman/e-e/internal/display"
@@ -38,7 +36,7 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 		detail := display.MutedStyle.Render(r.Detail)
 		latStr := ""
 		if r.Latency > 0 {
-			latStr = display.MutedStyle.Render(fmt.Sprintf(" (%s)", formatLatency(r.Latency)))
+			latStr = display.MutedStyle.Render(fmt.Sprintf(" (%s)", app.FormatLatency(r.Latency)))
 		}
 		fmt.Printf("  %s  %s%s\n", status, detail, latStr)
 		if !r.OK {
@@ -58,13 +56,3 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func formatLatency(d time.Duration) string {
-	ms := float64(d.Microseconds()) / 1000
-	if ms < 1 {
-		return fmt.Sprintf("%.2fms", ms)
-	}
-	if ms < 1000 {
-		return fmt.Sprintf("%.0fms", math.Round(ms))
-	}
-	return fmt.Sprintf("%.1fs", d.Seconds())
-}
