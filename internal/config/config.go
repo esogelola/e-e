@@ -14,6 +14,7 @@ type Config struct {
 	Logging    LogConfig        `yaml:"logging" mapstructure:"logging"`
 	Agent      AgentConfig      `yaml:"agent" mapstructure:"agent"`
 	Chat       ChatConfig       `yaml:"chat" mapstructure:"chat"`
+	Record     RecordConfig     `yaml:"record" mapstructure:"record"`
 }
 
 type PolymarketConfig struct {
@@ -48,6 +49,10 @@ type ChatConfig struct {
 	SessionsDir  string `yaml:"sessions_dir" mapstructure:"sessions_dir"`
 }
 
+type RecordConfig struct {
+	RunsDir string `yaml:"runs_dir" mapstructure:"runs_dir"`
+}
+
 func Load(cfgFile string) (*Config, error) {
 	v := viper.New()
 
@@ -66,6 +71,7 @@ func Load(cfgFile string) (*Config, error) {
 	v.SetDefault("agent.ollama_url", "")
 	v.SetDefault("chat.save_sessions", true)
 	v.SetDefault("chat.sessions_dir", "")
+	v.SetDefault("record.runs_dir", "./runs")
 
 	if cfgFile != "" {
 		v.SetConfigFile(cfgFile)

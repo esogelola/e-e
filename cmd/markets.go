@@ -53,8 +53,7 @@ func runMarkets(cmd *cobra.Command, args []string) error {
 			fmt.Print("\033[H\033[2J")
 		}
 
-		display.PrintBanner(Version)
-		fmt.Println()
+		display.PrintHeader("markets")
 		fmt.Println(display.TitleStyle.Render(fmt.Sprintf("  Active BTC Markets (%d found)", len(markets))))
 		fmt.Println()
 

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"sync"
 	"time"
 
@@ -20,6 +19,8 @@ type CoinbaseFeed struct {
 	conn       *websocket.Conn
 	health     FeedHealth
 	lastUpdate time.Time
+	lastBid    float64
+	lastAsk    float64
 }
 
 func NewCoinbaseFeed(wsURL, symbol string) *CoinbaseFeed {
@@ -163,10 +164,12 @@ func (f *CoinbaseFeed) readLoop(ctx context.Context, out chan<- PriceUpdate) err
 			continue
 		}
 
-		// Coinbase prices are strings — must ParseFloat.
-		bid, _ := strconv.ParseFloat(ticker.BestBid, 64)
-		ask, _ := strconv.ParseFloat(ticker.BestAsk, 64)
-		last, _ := strconv.ParseFloat(ticker.Price, 64)
+		bid, bidOK := parsePrice(ticker.BestBid, "coinbase.bid")
+		ask, askOK := parsePrice(ticker.BestAsk, "coinbase.ask")
+		if !bidOK || !askOK {
+			continue
+		}
+		last, _ := parsePrice(ticker.Price, "coinbase.last")
 		mid := (bid + ask) / 2
 
 		sourceTS, _ := time.Parse(time.RFC3339Nano, ticker.Time)
@@ -189,6 +192,12 @@ func (f *CoinbaseFeed) readLoop(ctx context.Context, out chan<- PriceUpdate) err
 		f.health.QuoteAge = 0
 		f.health.Connected = true
 		f.health.Error = ""
+		if bid == f.lastBid && ask == f.lastAsk {
+			f.mu.Unlock()
+			continue // skip duplicate — price unchanged
+		}
+		f.lastBid = bid
+		f.lastAsk = ask
 		f.mu.Unlock()
 
 		select {
@@ -248,9 +257,12 @@ func (f *CoinbaseFeed) ConnectOnce(ctx context.Context) (*PriceUpdate, time.Dura
 			continue
 		}
 
-		bid, _ := strconv.ParseFloat(ticker.BestBid, 64)
-		ask, _ := strconv.ParseFloat(ticker.BestAsk, 64)
-		last, _ := strconv.ParseFloat(ticker.Price, 64)
+		bid, bidOK := parsePrice(ticker.BestBid, "coinbase.bid")
+		ask, askOK := parsePrice(ticker.BestAsk, "coinbase.ask")
+		if !bidOK || !askOK {
+			continue
+		}
+		last, _ := parsePrice(ticker.Price, "coinbase.last")
 		mid := (bid + ask) / 2
 		sourceTS, _ := time.Parse(time.RFC3339Nano, ticker.Time)
 		now := time.Now()

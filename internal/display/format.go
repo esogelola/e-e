@@ -8,6 +8,37 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
+func FormatTag(source, event string) string {
+	var srcStyle, evtStyle lipgloss.Style
+	switch source {
+	case "CB":
+		srcStyle = lipgloss.NewStyle().Foreground(Primary).Bold(true)
+	case "PM":
+		srcStyle = lipgloss.NewStyle().Foreground(Info).Bold(true)
+	default:
+		srcStyle = MutedStyle
+	}
+	switch event {
+	case "TRADE":
+		evtStyle = lipgloss.NewStyle().Foreground(Primary).Bold(true)
+	default:
+		evtStyle = MutedStyle
+	}
+	return srcStyle.Render("["+source+"]") + evtStyle.Render("["+event+"]")
+}
+
+func FormatTimestamp(t time.Time) string {
+	return MutedStyle.Render(t.Format("15:04:05.000"))
+}
+
+func FormatBid(f float64) string {
+	return lipgloss.NewStyle().Foreground(Success).Render(fmt.Sprintf("%.2f", f))
+}
+
+func FormatAsk(f float64) string {
+	return lipgloss.NewStyle().Foreground(Error).Render(fmt.Sprintf("%.2f", f))
+}
+
 func FormatPrice(f float64) string {
 	sign := ""
 	if f < 0 {
@@ -73,51 +104,58 @@ func RenderTable(headers []string, rows [][]string) string {
 		return ""
 	}
 
-	// Calculate column widths.
+	// Calculate column widths using lipgloss.Width to handle ANSI escapes.
 	widths := make([]int, len(headers))
 	for i, h := range headers {
-		widths[i] = len(h)
+		widths[i] = lipgloss.Width(h)
 	}
 	for _, row := range rows {
 		for i, cell := range row {
-			if i < len(widths) && len(cell) > widths[i] {
-				widths[i] = len(cell)
+			if w := lipgloss.Width(cell); i < len(widths) && w > widths[i] {
+				widths[i] = w
 			}
 		}
+	}
+
+	// padCell pads content to the given width using display-aware sizing.
+	padCell := func(content string, width int) string {
+		pad := width - lipgloss.Width(content)
+		if pad <= 0 {
+			return content
+		}
+		return content + strings.Repeat(" ", pad)
 	}
 
 	var b strings.Builder
 
 	// Header row.
 	for i, h := range headers {
-		padded := fmt.Sprintf("%-*s", widths[i], h)
-		b.WriteString(TableHeaderStyle.Render(padded))
+		b.WriteString(TableHeaderStyle.Render(padCell(h, widths[i])))
 		if i < len(headers)-1 {
 			b.WriteString("  ")
 		}
 	}
 	b.WriteString("\n")
 
-	// Separator.
+	// Separator — match cell padding from TableHeaderStyle (Padding 0,1).
 	for i, w := range widths {
 		if i > 0 {
 			b.WriteString("  ")
 		}
-		b.WriteString(MutedStyle.Render(strings.Repeat("─", w)))
+		b.WriteString(MutedStyle.Render(" " + strings.Repeat("─", w) + " "))
 	}
 	b.WriteString("\n")
 
-	// Data rows.
+	// Data rows — use TableCellStyle for same padding as headers.
 	for _, row := range rows {
 		for i := 0; i < len(headers); i++ {
 			cell := ""
 			if i < len(row) {
 				cell = row[i]
 			}
-			padded := fmt.Sprintf("%-*s", widths[i], cell)
-			b.WriteString(" " + padded)
+			b.WriteString(TableCellStyle.Render(padCell(cell, widths[i])))
 			if i < len(headers)-1 {
-				b.WriteString(" ")
+				b.WriteString("  ")
 			}
 		}
 		b.WriteString("\n")

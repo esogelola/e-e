@@ -1,6 +1,10 @@
 package feeds
 
-import "time"
+import (
+	"log/slog"
+	"strconv"
+	"time"
+)
 
 type PriceUpdate struct {
 	Source   string    `json:"source"`
@@ -24,7 +28,23 @@ type MarketSnapshot struct {
 	ExpiresAt   time.Time `json:"expires_at"`
 	Active      bool      `json:"active"`
 	LocalTS     time.Time `json:"local_ts"`
+	SourceTS    time.Time `json:"source_ts"`    // venue timestamp (zero if unavailable)
 	AssetID     string    `json:"asset_id"`
+	MsgType     string    `json:"msg_type,omitempty"` // "book", "price_change", "last_trade_price"
+}
+
+// parsePrice converts a price string to float64.
+// Returns false and logs a warning if the string is empty or malformed.
+func parsePrice(s string, field string) (float64, bool) {
+	if s == "" {
+		return 0, false
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		slog.Warn("price parse failed", "field", field, "value", s, "err", err)
+		return 0, false
+	}
+	return v, true
 }
 
 type FeedHealth struct {

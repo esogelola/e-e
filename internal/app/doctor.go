@@ -131,21 +131,20 @@ func RunDoctor(ctx context.Context, cfg *config.Config) []CheckResult {
 	{
 		polyFeed := feeds.NewPolymarketFeed(cfg.Polymarket.WSURL, []string{})
 		wsCtx, wsCancel := context.WithTimeout(ctx, 10*time.Second)
-		_, latency, err := polyFeed.ConnectOnce(wsCtx)
+		err := polyFeed.Connect(wsCtx)
 		wsCancel()
+		polyFeed.Close()
 		if err != nil {
 			results = append(results, CheckResult{
-				Name:    "Polymarket CLOB WebSocket",
-				OK:      true,
-				Detail:  "connected (no active subscriptions)",
-				Latency: latency,
+				Name:   "Polymarket CLOB WebSocket",
+				OK:     false,
+				Detail: err.Error(),
 			})
 		} else {
 			results = append(results, CheckResult{
-				Name:    "Polymarket CLOB WebSocket",
-				OK:      true,
-				Detail:  "connected, received message",
-				Latency: latency,
+				Name:   "Polymarket CLOB WebSocket",
+				OK:     true,
+				Detail: "connected",
 			})
 		}
 	}

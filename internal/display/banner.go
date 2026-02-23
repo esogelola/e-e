@@ -19,3 +19,9 @@ func PrintBanner(version string) {
 	box := BoxStyle.Render(content)
 	fmt.Println(box)
 }
+
+func PrintHeader(subtitle string) {
+	title := TitleStyle.Render("ee")
+	sub := MutedStyle.Render(" " + subtitle)
+	fmt.Printf("%s%s\n\n", title, sub)
+}

@@ -8,6 +8,9 @@ config.yaml
 # Logs
 logs/
 
+# Recording runs
+runs/
+
 # OS
 .DS_Store
 

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -24,8 +23,8 @@ var (
 
 var watchCmd = &cobra.Command{
 	Use:   "watch",
-	Short: "Live dual-feed monitoring dashboard",
-	Long:  "Starts both Coinbase and Polymarket feeds and displays a live updating dashboard.",
+	Short: "Live dual-feed scrolling event log",
+	Long:  "Starts both Coinbase and Polymarket feeds and displays a scrolling event log.",
 	RunE:  runWatch,
 }
 
@@ -117,55 +116,120 @@ func runWatch(cmd *cobra.Command, args []string) error {
 		}()
 	}
 
-	// Dashboard state.
+	// Shared state for summary line.
 	var mu sync.Mutex
 	var latestPrice *feeds.PriceUpdate
-	latestMarkets := make(map[string]feeds.MarketSnapshot)
+	latestMarket := struct {
+		bid, ask float64
+	}{}
 	startTime := time.Now()
 
-	// Consumer goroutines.
+	display.PrintHeader("watch")
+
+	// Price consumer goroutine — throttled to 1/sec.
 	go func() {
+		lastPrint := time.Time{}
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case p := <-priceCh:
+			case p, ok := <-priceCh:
+				if !ok {
+					return
+				}
 				mu.Lock()
 				latestPrice = &p
 				mu.Unlock()
 				if logger != nil {
 					logger.LogEvent("feed_event", p)
 				}
+				now := time.Now()
+				if now.Sub(lastPrint) < time.Second {
+					continue
+				}
+				lastPrint = now
+				spread := p.Ask - p.Bid
+				fmt.Printf("%s %s   %s  bid %s / ask %s  sprd: %s\n",
+					display.FormatTimestamp(p.LocalTS),
+					display.FormatTag("CB", "TICK"),
+					display.FormatPrice(p.Last),
+					display.FormatPrice(p.Bid),
+					display.FormatPrice(p.Ask),
+					display.FormatPrice(spread),
+				)
 			}
 		}
 	}()
 
+	// Market consumer goroutine — throttled per asset+event.
 	go func() {
+		lastPrint := make(map[string]time.Time)
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case m := <-marketCh:
-				mu.Lock()
+			case m, ok := <-marketCh:
+				if !ok {
+					return
+				}
 				// Merge with discovered metadata.
 				if existing, ok := marketsByAsset[m.AssetID]; ok {
 					m.Question = existing.Question
 					m.ConditionID = existing.ConditionID
 					m.ExpiresAt = existing.ExpiresAt
 				}
-				latestMarkets[m.AssetID] = m
+				mu.Lock()
+				latestMarket.bid = m.BestBid
+				latestMarket.ask = m.BestAsk
 				mu.Unlock()
 				if logger != nil {
 					logger.LogEvent("feed_event", m)
+				}
+				eventKey := m.MsgType + ":" + m.AssetID
+				now := time.Now()
+				if now.Sub(lastPrint[eventKey]) < time.Second {
+					continue
+				}
+				lastPrint[eventKey] = now
+				spread := m.BestAsk - m.BestBid
+				switch m.MsgType {
+				case "book":
+					fmt.Printf("%s %s   bid %s / ask %s  sprd: %.2f\n",
+						display.FormatTimestamp(m.LocalTS),
+						display.FormatTag("PM", "BOOK"),
+						display.FormatBid(m.BestBid),
+						display.FormatAsk(m.BestAsk),
+						spread,
+					)
+				case "price_change":
+					fmt.Printf("%s %s    bid %s / ask %s  sprd: %.2f\n",
+						display.FormatTimestamp(m.LocalTS),
+						display.FormatTag("PM", "BBA"),
+						display.FormatBid(m.BestBid),
+						display.FormatAsk(m.BestAsk),
+						spread,
+					)
+				case "last_trade_price":
+					fmt.Printf("%s %s  last %s\n",
+						display.FormatTimestamp(m.LocalTS),
+						display.FormatTag("PM", "TRADE"),
+						display.FormatBid(m.LastPrice),
+					)
+				default:
+					fmt.Printf("%s %s   bid %s / ask %s\n",
+						display.FormatTimestamp(m.LocalTS),
+						display.FormatTag("PM", m.MsgType),
+						display.FormatBid(m.BestBid),
+						display.FormatAsk(m.BestAsk),
+					)
 				}
 			}
 		}
 	}()
 
-	// Render loop.
-	refreshInterval := time.Duration(cfg.Display.RefreshMs) * time.Millisecond
-	ticker := time.NewTicker(refreshInterval)
-	defer ticker.Stop()
+	// Summary ticker — every 5 seconds.
+	summaryTicker := time.NewTicker(5 * time.Second)
+	defer summaryTicker.Stop()
 
 	for {
 		select {
@@ -179,136 +243,46 @@ func runWatch(cmd *cobra.Command, args []string) error {
 				fmt.Println(display.MutedStyle.Render(fmt.Sprintf("  Log saved: %s", logger.Path())))
 			}
 			return nil
-		case <-ticker.C:
+		case <-summaryTicker.C:
 			mu.Lock()
-			renderDashboard(latestPrice, latestMarkets, cbFeed, polyFeed, startTime, markets)
-			mu.Unlock()
-		}
-	}
-}
+			uptime := time.Since(startTime)
+			uptimeStr := fmt.Sprintf("%dm %ds", int(uptime.Minutes()), int(uptime.Seconds())%60)
 
-func renderDashboard(
-	price *feeds.PriceUpdate,
-	latestMarkets map[string]feeds.MarketSnapshot,
-	cbFeed *feeds.CoinbaseFeed,
-	polyFeed *feeds.PolymarketFeed,
-	startTime time.Time,
-	discoveredMarkets []feeds.MarketSnapshot,
-) {
-	// Clear screen and move cursor to top.
-	fmt.Print("\033[H\033[2J")
-
-	uptime := time.Since(startTime)
-	uptimeStr := fmt.Sprintf("%dm %ds", int(uptime.Minutes()), int(uptime.Seconds())%60)
-
-	var lines []string
-
-	// BTC section.
-	if price != nil {
-		age := time.Since(price.LocalTS)
-		lines = append(lines, "")
-		lines = append(lines, display.TitleStyle.Render(fmt.Sprintf("  BTC-USD (Coinbase)     %s", display.FormatPrice(price.Last))))
-		lines = append(lines, display.MutedStyle.Render(fmt.Sprintf(
-			"  bid %s  ask %s  age %s",
-			display.FormatPrice(price.Bid),
-			display.FormatPrice(price.Ask),
-			display.FormatAge(age),
-		)))
-	} else {
-		lines = append(lines, "")
-		lines = append(lines, display.MutedStyle.Render("  BTC-USD (Coinbase)     connecting..."))
-	}
-
-	lines = append(lines, "")
-
-	// Polymarket section.
-	if len(latestMarkets) > 0 {
-		for _, m := range latestMarkets {
-			question := m.Question
-			if question == "" {
-				question = "BTC market"
-			}
-			if len(question) > 40 {
-				question = question[:37] + "..."
+			priceStr := "---"
+			if latestPrice != nil {
+				priceStr = display.FormatPrice(latestPrice.Last)
 			}
 
-			lines = append(lines, display.InfoStyle.Render(fmt.Sprintf(
-				"  Polymarket            bid %.2f  ask %.2f",
-				m.BestBid, m.BestAsk,
-			)))
+			pmStr := "---"
+			if latestMarket.bid > 0 || latestMarket.ask > 0 {
+				pmStr = fmt.Sprintf("%s/%s",
+					display.FormatBid(latestMarket.bid),
+					display.FormatAsk(latestMarket.ask),
+				)
+			}
 
-			expiryStr := ""
-			if !m.ExpiresAt.IsZero() {
-				remaining := time.Until(m.ExpiresAt)
-				if remaining > 0 {
-					expiryStr = fmt.Sprintf("    expires %dm %ds", int(remaining.Minutes()), int(remaining.Seconds())%60)
+			cbStatus := "ok"
+			cbHealth := cbFeed.Health()
+			if !cbHealth.Connected {
+				cbStatus = "down"
+			}
+
+			polyStatus := "n/a"
+			if polyFeed != nil {
+				ph := polyFeed.Health()
+				if ph.Connected {
+					polyStatus = "ok"
 				} else {
-					expiryStr = "    expired"
+					polyStatus = "down"
 				}
 			}
+			mu.Unlock()
 
-			lines = append(lines, display.MutedStyle.Render(fmt.Sprintf(
-				"  \"%s\"%s",
-				question, expiryStr,
-			)))
-			lines = append(lines, "")
-		}
-	} else if len(discoveredMarkets) > 0 {
-		// Show discovered market info while waiting for WS data.
-		m := discoveredMarkets[0]
-		question := m.Question
-		if len(question) > 40 {
-			question = question[:37] + "..."
-		}
-		lines = append(lines, display.MutedStyle.Render(fmt.Sprintf(
-			"  Polymarket            bid %.2f  ask %.2f",
-			m.BestBid, m.BestAsk,
-		)))
-		lines = append(lines, display.MutedStyle.Render(fmt.Sprintf("  \"%s\"    connecting...", question)))
-		lines = append(lines, "")
-	} else {
-		lines = append(lines, display.MutedStyle.Render("  Polymarket            no BTC markets found"))
-		lines = append(lines, "")
-	}
-
-	// Feed health.
-	cbHealth := cbFeed.Health()
-	cbStatus := "ok"
-	if !cbHealth.Connected {
-		cbStatus = "down"
-	}
-
-	polyStatus := "n/a"
-	if polyFeed != nil {
-		ph := polyFeed.Health()
-		if ph.Connected {
-			polyStatus = "ok"
-		} else {
-			polyStatus = "down"
+			sep := display.MutedStyle.Render(
+				fmt.Sprintf("── %s │ pm %s │ feeds %s/%s │ %s ──",
+					priceStr, pmStr, cbStatus, polyStatus, uptimeStr),
+			)
+			fmt.Println(sep)
 		}
 	}
-
-	healthLine := fmt.Sprintf("  feeds: poly=%s btc=%s | uptime %s", polyStatus, cbStatus, uptimeStr)
-	lines = append(lines, display.MutedStyle.Render(healthLine))
-
-	content := strings.Join(lines, "\n")
-
-	headerStyle := lipgloss.NewStyle().
-		Foreground(display.Primary).
-		Bold(true)
-
-	header := headerStyle.Render("ECHO ECHO") + display.MutedStyle.Render(" --- watch mode")
-
-	box := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(display.Primary).
-		Padding(0, 2).
-		BorderTop(true).
-		BorderBottom(true).
-		BorderLeft(true).
-		BorderRight(true).
-		Render(fmt.Sprintf("\n %s\n%s\n", header, content))
-
-	fmt.Println(box)
-	fmt.Println(display.MutedStyle.Render("  Press Ctrl+C to exit"))
 }

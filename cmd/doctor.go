@@ -21,8 +21,7 @@ func init() {
 }
 
 func runDoctor(cmd *cobra.Command, args []string) error {
-	display.PrintBanner(Version)
-	fmt.Println()
+	display.PrintHeader("doctor")
 	fmt.Println(display.TitleStyle.Render("  Running health checks..."))
 	fmt.Println()
 
